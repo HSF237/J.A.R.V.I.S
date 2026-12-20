@@ -106,9 +106,9 @@ def _usable(keys: list[dict]) -> list[str]:
 
 
 def active(provider: str) -> str:
-    """The key to use now: the current one if it is still usable, otherwise
-    the next usable key in order; if every key is resting, the one that comes
-    back soonest (better to try than to refuse)."""
+    """The key to use now: current usable key, or fastest healthy key when
+    latency telemetry exists (falling back to priority order). If every key is
+    resting, return the one that comes back soonest."""
     keys = entries(provider)
     if not keys:
         return ""
@@ -118,8 +118,9 @@ def active(provider: str) -> str:
         if cur in usable:
             return cur
         if usable:
-            _cursor[provider] = usable[0]
-            return usable[0]
+            pick = _pick_fastest(provider, usable)
+            _cursor[provider] = pick
+            return pick
         pool = [e["key"] for e in keys if e["enabled"] and e["key"] not in _bad] or \
                [e["key"] for e in keys if e["enabled"]]
         if not pool:
@@ -127,6 +128,53 @@ def active(provider: str) -> str:
         best = min(pool, key=lambda k: _rest.get(k, 0))
         _cursor[provider] = best
         return best
+
+
+def _latency_bucket(provider: str, key: str) -> str:
+    from core import latency
+    return f"{provider}:{latency.safe_id(key)}"
+
+
+def record_latency(provider: str, key: str, ms: float, ok: bool = True) -> None:
+    """Record a non-secret latency sample for `key` (uses short SHA-256 id)."""
+    if not key:
+        return
+    try:
+        from core import latency
+        latency.tracker().record(_latency_bucket(provider, key), ms, ok=ok)
+    except Exception:
+        pass
+
+
+def key_latency(provider: str, key: str) -> dict | None:
+    """Return {count, avg_ms, min_ms, max_ms, ok_rate} for `key`, or None."""
+    if not key:
+        return None
+    try:
+        from core import latency
+        return latency.tracker().stats(_latency_bucket(provider, key)).get(
+            _latency_bucket(provider, key)
+        )
+    except Exception:
+        return None
+
+
+def _pick_fastest(provider: str, usable: list[str]) -> str:
+    """Prefer lowest avg_ms among healthy keys; keep priority order if unmeasured."""
+    if len(usable) <= 1:
+        return usable[0]
+    try:
+        from core import latency
+        tr = latency.tracker()
+        buckets = {_latency_bucket(provider, k): k for k in usable}
+        st = tr.stats()
+        if not any(b in st for b in buckets):
+            return usable[0]
+        # Fall back to priority order for unmeasured keys only when none are fast & healthy.
+        best_bucket = tr.fastest(list(buckets.keys()))
+        return buckets.get(best_bucket, usable[0])
+    except Exception:
+        return usable[0]
 
 
 def label_of(provider: str, key: str) -> str:

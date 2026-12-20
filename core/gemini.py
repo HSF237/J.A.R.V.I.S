@@ -841,10 +841,24 @@ def call(contents, tier: str = FAST, config=None,
             kwargs = {"model": model, "contents": contents}
             if config is not None:
                 kwargs["config"] = config
-            return cl.models.generate_content(**kwargs)
+            _t0 = time.monotonic()
+            resp = cl.models.generate_content(**kwargs)
+            if pooled:
+                try:
+                    from core import keypool as _kp
+                    _kp.record_latency("gemini", resolved_key, (time.monotonic() - _t0) * 1000.0, ok=True)
+                except Exception:
+                    pass
+            return resp
         except Exception as e:
             msg = str(e)
             gem_rung = not model.startswith(PROVIDER_PREFIX)
+            if pooled and gem_rung:
+                try:
+                    from core import keypool as _kp
+                    _kp.record_latency("gemini", resolved_key, 0.0, ok=False)
+                except Exception:
+                    pass
             if pooled and gem_rung and (is_quota_error(msg) or is_key_error(msg)):
                 # Out of quota (or refused) on THIS key: retry the same model
                 # on the next saved key straight away.

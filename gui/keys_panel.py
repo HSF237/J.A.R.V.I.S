@@ -99,7 +99,15 @@ class _KeyRow(QFrame):
 
     def refresh(self, note: str = "") -> None:
         st = note or keypool.status(self._provider, self._entry["key"])
-        key = "ACC" if st.startswith("RESTING") else _STATUS_COL.get(st, "PRI")
+        if not note:
+            try:
+                lat = keypool.key_latency(self._provider, self._entry["key"])
+                if lat and lat.get("count"):
+                    st = f"{st} · {lat['avg_ms']:.0f}ms"
+            except Exception:
+                pass
+        base_st = st.split(" · ")[0]
+        key = "ACC" if base_st.startswith("RESTING") else _STATUS_COL.get(base_st, "PRI")
         if note:
             key = "GREEN" if note.startswith("✓") else "RED"
         col = getattr(C, key, C.PRI)
