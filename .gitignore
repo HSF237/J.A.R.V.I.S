@@ -36,6 +36,9 @@ memory/meetings/
 memory/handoff.json
 memory/security_gate.json
 memory/backups/
+memory/clips/
+memory/expenses.json
+memory/expenses.csv
 memory/*.db
 
 # ── Python build noise ────────────────────────────────────────────────────────

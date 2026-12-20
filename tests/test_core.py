@@ -177,6 +177,9 @@ class GitIgnoreSecurityTests(unittest.TestCase):
             "memory/handoff.json",
             "memory/security_gate.json",
             "memory/backups/b.jbkp",
+            "memory/clips/article.md",
+            "memory/expenses.json",
+            "memory/expenses.csv",
         ]
         for rel in sensitive:
             res = subprocess.run(

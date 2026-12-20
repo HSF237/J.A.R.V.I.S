@@ -55,6 +55,18 @@ flowchart LR
 | `phone_handoff.py` | Two-way PC ↔ Phone link/snippet handoff queue |
 | `git_pulse.py` | Read-only git health check displayed via `player.show_review(...)` |
 | `commit_helper.py` | Scans staged diff for secrets and gates `git commit` behind `core.confirm` |
+| `morning_brief.py` | Unified briefing card merging Calendar, Focus, Study, Git, and Diagnostics |
+| `downloads_organizer.py` | Dry-run preview or undoable categorization of `~/Downloads` |
+| `web_clipper.py` | SSRF-safe web article clipper auto-indexed into Second Brain RAG |
+| `expense_tracker.py` | Local expense/subscription tracker with CSV export & HUD chart |
+
+### Additional Actions & Core Modules
+- **Smart Multi-Model Router** (`core/router.py`) — classifies complexity (`FAST` / `SMART` / `local`) and tracks estimated cost savings
+- **Latency-Aware Key Routing** — `core/gemini.py` feeds timing into `core/keypool.py` (shown directly in `SETUP → API KEYS` and Command Palette)
+- **Floating Mini-Orb & System Tray** (`gui/mini_orb.py`) — accessible from Command Palette (`Ctrl+K`)
+- **Macro Recorder** (`core/macro_recorder.py`, `actions/macro_recorder.py`) — records sanitized steps into Playbook Library
+- **Resource Guard** (`core/resource_guard.py`, `actions/resource_guard.py`) — RAM/CPU/disk pressure monitor with confirm-gated close
+- **Optional Telegram Bridge** (`core/telegram_bridge.py`) — opt-in allowlisted remote bot for off-LAN access
 
 ### Additional Actions & Core Modules
 - **Adaptive HUD Modes** (`core/modes.py`, `actions/hud_mode.py`) — `normal`, `crimson`, `stealth`, `deep_work`, `architect`
