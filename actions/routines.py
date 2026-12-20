@@ -17,6 +17,19 @@ def _trigger(a: dict) -> dict | None:
     if on == "idle":
         return {"type": "idle", "minutes": int(a.get("idle_minutes") or 15),
                 "cooldown": int(a.get("cooldown_minutes") or 20)}
+    if on in ("battery_low", "charging", "app_started", "folder_changed", "network_changed"):
+        trig = {"type": "event", "event": on}
+        if a.get("threshold") is not None:
+            trig["threshold"] = int(a["threshold"])
+        if a.get("value"):
+            trig["value"] = str(a["value"])
+        if a.get("match"):
+            trig["match"] = str(a["match"])
+        if a.get("path"):
+            trig["path"] = str(a["path"])
+        if a.get("cooldown_minutes"):
+            trig["cooldown"] = max(10, int(a["cooldown_minutes"]) * 60)
+        return trig
     if any(a.get(k) for k in ("at", "time", "monthly_day", "every_minutes")):
         return {"type": "time", "rule": R.rule_from_args(a, datetime.now().astimezone().tzinfo)}
     return None
@@ -149,7 +162,14 @@ TOOL = {
             "monthly_day": {"type": "INTEGER"},
             "every_minutes": {"type": "INTEGER"},
             "between": {"type": "STRING"},
-            "on": {"type": "STRING", "enum": ["startup", "idle"]},
+            "on": {"type": "STRING", "enum": [
+                "startup", "idle", "battery_low", "charging",
+                "app_started", "folder_changed", "network_changed",
+            ]},
+            "threshold": {"type": "INTEGER"},
+            "value": {"type": "STRING"},
+            "match": {"type": "STRING"},
+            "path": {"type": "STRING"},
             "idle_minutes": {"type": "INTEGER"},
             "cooldown_minutes": {"type": "INTEGER"},
             "enabled": {"type": "BOOLEAN"},

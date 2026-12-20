@@ -51,6 +51,7 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
+from core.routines import events as E
 from core.routines import rules as R
 
 KINDS = ("say", "prompt", "task", "builtin")
@@ -81,6 +82,7 @@ class RoutineEngine:
         self._startup_awake = False
         self._startup_done: set[str] = set()
         self._idle_last: dict[str, float] = {}
+        self._events = E.EventMonitor(mono=mono)
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._thread = None
@@ -287,6 +289,8 @@ class RoutineEngine:
             return "when the assistant starts"
         if t["type"] == "idle":
             return f"after {t['minutes']} min of quiet, at most every {t['cooldown']} min"
+        if t["type"] == "event":
+            return E.describe_trigger(t)
         return R.describe_rule(t["rule"], self.tz())
 
     # ── the scheduler ────────────────────────────────────────────────────────
@@ -298,11 +302,13 @@ class RoutineEngine:
         if kind == "idle":
             return {"type": "idle", "minutes": max(1, int(trigger.get("minutes") or 15)),
                     "cooldown": max(1, int(trigger.get("cooldown") or 20))}
+        if kind == "event":
+            return E.validate_trigger(trigger)
         if kind == "time" and isinstance(trigger.get("rule"), dict):
             rule = dict(trigger["rule"])
             R.next_fire(rule, local_dt(time.time()))      # raises on a malformed rule
             return {"type": "time", "rule": rule}
-        raise ValueError("trigger must be time (with a rule), startup or idle")
+        raise ValueError("trigger must be time (with a rule), startup, idle, or event")
 
     def _host(self, method: str, *args, default=None):
         fn = getattr(self.host, method, None)
@@ -347,6 +353,16 @@ class RoutineEngine:
                 self._fire(r)
             elif t == "time":
                 self._tick_time(r, now, dt, ready and idle >= CALM_SECONDS)
+        # Event-triggered routines (battery_low, charging, app_started, folder_changed, network_changed)
+        try:
+            for r in self._events.check(self.list()):
+                if r["quiet"] and self.in_quiet(dt):
+                    continue
+                if r["kind"] != "task" and not ready:
+                    continue
+                self._fire(r)
+        except Exception as e:
+            self._log(f"[Routines] event check failed: {e}")
 
     def _tick_time(self, r: dict, now: float, dt: datetime, ready: bool) -> None:
         nxt = float(r.get("next_ts") or 0)
