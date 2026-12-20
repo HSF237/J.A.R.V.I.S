@@ -70,6 +70,7 @@ desktop.ini
 logs/
 downloads/
 screenshots/
+media/
 
 # Upgrade backups and the personal address book
 _backup_pre_upgrade/
