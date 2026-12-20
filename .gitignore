@@ -23,6 +23,10 @@ config/whatsapp_web/
 memory/long_term.json
 memory/routines.json
 memory/tasks/
+memory/focus_stats.json
+memory/study_stats.json
+memory/clipboard_history.json
+memory/calendar.ics
 memory/*.db
 
 # ── Python build noise ────────────────────────────────────────────────────────
