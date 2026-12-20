@@ -145,6 +145,11 @@ def request(key: str, title: str, detail: str, run: Callable[[], str]) -> str:
         return f"Could not ask for confirmation: {e}. Nothing was done."
 
     _log(f"SYS: Awaiting confirmation — {title}")
+    try:
+        from core import sound_cues as _sc
+        _sc.play("confirm")
+    except Exception:
+        pass
     return (
         f"[CONFIRMATION_PENDING] I have put a confirmation on screen for: {title}. "
         f"Say ONE short sentence in English telling them you need "
@@ -152,13 +157,27 @@ def request(key: str, title: str, detail: str, run: Callable[[], str]) -> str:
     )
 
 
-def resolve(accepted: bool) -> None:
+HIGH_RISK_KEYS = frozenset({"admin", "run_as_admin", "shutdown", "restart", "git_commit", "process_kill"})
+
+
+def resolve(accepted: bool, passphrase: str = "") -> None:
     """Called by the UI when the user presses CONFIRM or CANCEL.
 
     Runs the stored callable on a worker thread — this is invoked from the Qt
     thread, and shutting the machine down from inside a button handler would
     freeze the interface on its way out."""
     global _pending
+
+    with _lock:
+        p = _pending
+    if accepted and p is not None and p.key in HIGH_RISK_KEYS:
+        try:
+            from core import security_gate as _sg
+            if _sg.is_configured() and not _sg.check(passphrase):
+                _log(f"SYS: Step-up passphrase required or invalid — {p.title}")
+                return
+        except Exception:
+            pass
 
     with _lock:
         p, _pending = _pending, None

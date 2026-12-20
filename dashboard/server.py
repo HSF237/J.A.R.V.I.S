@@ -1178,11 +1178,14 @@ class DashboardServer:
                 return JSONResponse({"error": "Unauthorized"}, status_code=401)
             body = await req.json()
             accepted = bool(body.get("accepted", False))
+            passphrase = str(body.get("passphrase") or "")
             from core import confirm as _confirm
             snap = _confirm.pending_snapshot()
             if snap is None:
                 return JSONResponse({"ok": False, "error": "No pending confirmation"}, status_code=409)
-            _confirm.resolve(accepted)
+            _confirm.resolve(accepted, passphrase=passphrase)
+            if _confirm.pending_snapshot() is not None and accepted:
+                return JSONResponse({"ok": False, "error": "Step-up passphrase required or invalid"}, status_code=403)
             await self.broadcast({"type": "confirm_resolved", "accepted": accepted, "title": snap["title"]})
             return JSONResponse({"ok": True, "accepted": accepted, "title": snap["title"]})
 
