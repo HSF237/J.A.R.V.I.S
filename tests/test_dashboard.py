@@ -52,6 +52,18 @@ class Dashboard2Tests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/focus", json={"action": "status"}).status_code, 401)
         self.assertEqual(self.client.post("/api/routine/r1/toggle", json={"enabled": False}).status_code, 401)
         self.assertEqual(self.client.post("/api/routine/r1/run").status_code, 401)
+        self.assertEqual(self.client.get("/api/screen-peek").status_code, 401)
+        self.assertEqual(self.client.post("/api/pc/action", json={"action": "lock"}).status_code, 401)
+        self.assertEqual(self.client.get("/api/handoff").status_code, 401)
+        self.assertEqual(self.client.post("/api/handoff", json={"text": "hi"}).status_code, 401)
+        self.assertEqual(self.client.get("/api/flashcards").status_code, 401)
+
+    def test_dashboard_3_flashcards_and_handoff(self):
+        r = self.client.get("/api/flashcards", headers=self.headers)
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(len(r.json()["cards"]) >= 1)
+        r_bad = self.client.post("/api/pc/action", headers=self.headers, json={"action": "format_disk"})
+        self.assertEqual(r_bad.status_code, 400)
 
     def test_state_contains_no_secrets_and_remote_controls_work(self):
         crimson_state = [False]
