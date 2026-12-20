@@ -206,3 +206,20 @@ def pending_title() -> str:
         if time.monotonic() - _pending.at > TIMEOUT_SECONDS:
             return ""
         return _pending.title
+
+
+def pending_snapshot() -> Optional[dict]:
+    """Read-only metadata for the waiting confirmation (never exposes `run`)."""
+    with _lock:
+        p = _pending
+    if p is None:
+        return None
+    left = TIMEOUT_SECONDS - (time.monotonic() - p.at)
+    if left <= 0:
+        return None
+    return {
+        "key": p.key,
+        "title": p.title,
+        "detail": p.detail,
+        "remaining_s": int(round(left)),
+    }
