@@ -58,6 +58,13 @@ def _pool_summary() -> str:
         if invalid:
             seg += f" · {invalid} INV"
         parts.append(seg)
+    try:
+        from core import latency
+        lat = latency.tracker().summary_line(limit=2)
+        if lat and "No latency" not in lat:
+            parts.append(f"LAT: {lat}")
+    except Exception:
+        pass
     return "   |   ".join(parts)
 
 
