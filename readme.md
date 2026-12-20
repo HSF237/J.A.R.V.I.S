@@ -46,7 +46,27 @@ flowchart LR
 |---|---|
 | `study_coach.py` | Generates interactive quizzes on the HUD via `player.show_quiz(...)` (with offline fallback) |
 | `clipboard_vault.py` | Searchable local clipboard snippet vault (`save`, `recent`, `search`, `pin`, `copy`, `clear`) |
+| `clipboard_pipe.py` | Detects JSON/CSV/TSV/URL/SQL/traceback and runs instant text transforms |
 | `calendar_ics.py` | Zero-OAuth local `.ics` calendar (`today`, `upcoming`, `add`, `conflicts`) |
+| `live_canvas.py` | Renders HUD-styled diagrams & Focus charts via Pillow into `player.show_image(...)` |
+| `second_brain.py` | Zero-dep local BM25 RAG index over PDFs/Markdown/code with exact file/line citations |
+| `daily_journal.py` | Auto-journal daily debrief merging Focus, Study, Calendar, and notes |
+| `memory_search.py` | Append-only episodic conversation log & keyword search |
+| `phone_handoff.py` | Two-way PC ↔ Phone link/snippet handoff queue |
+| `git_pulse.py` | Read-only git health check displayed via `player.show_review(...)` |
+| `commit_helper.py` | Scans staged diff for secrets and gates `git commit` behind `core.confirm` |
+
+### Additional Actions & Core Modules
+- **Adaptive HUD Modes** (`core/modes.py`, `actions/hud_mode.py`) — `normal`, `crimson`, `stealth`, `deep_work`, `architect`
+- **Screen-Aware Co-Pilot** (`core/copilot.py`, `actions/copilot.py`, `Ctrl+Shift+Space`) — classifies active window/error context and suggests 3 instant actions
+- **Synthesized UI Sound Cues** (`core/sound_cues.py`) — optional `numpy` chimes with zero external audio assets
+- **Skydive Playbook Library** (`core/playbooks.py`, `actions/playbooks.py`) — saves/replays multi-step Skydive sequences with automatic secret redaction
+- **Meeting Mode** (`core/meeting.py`, `actions/meeting_mode.py`) — timestamped notes, extracted decisions/action items, and Markdown summaries
+- **Latency Telemetry** (`core/latency.py`) — non-secret ring-buffer timing & reliability stats surfaced in Command Palette
+- **Step-Up Security Gate** (`core/security_gate.py`) — optional PBKDF2-HMAC-SHA256 passphrase verification
+- **Offline Survival Mode** (`core/offline.py`, `actions/offline_mode.py`) — connectivity probe & local Whisper/Ollama/Piper fallback advice
+- **Encrypted Backup / Restore** (`core/backup.py`, `actions/backup_tool.py`) — PBKDF2 + Fernet archive of personal state (excludes `api_keys.json`, path-traversal safe)
+- **Phone Dashboard 3.0** — adds auth-gated `/api/screen-peek`, `/api/pc/action` (`lock`/`undo`), `/api/handoff`, and `/api/flashcards`
 
 ### Specialized Agents (`agents/`)
 `general.md` · `researcher.md` · `coder.md` · `planner.md` · `tutor.md`
@@ -58,6 +78,7 @@ flowchart LR
 | Key | Action |
 |---|---|
 | `Ctrl+K` | Open Command Palette |
+| `Ctrl+Shift+Space` | Run Screen-Aware Co-Pilot |
 | `F4` | Toggle Microphone Mute |
 | `F9` | Toggle Crimson Protocol |
 | `F11` | Toggle Fullscreen |
