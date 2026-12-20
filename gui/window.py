@@ -450,6 +450,8 @@ class MainWindow(QMainWindow):
         self._crimson_sig.connect(self._apply_crimson)
         sc_crim = QShortcut(QKeySequence("F9"), self)
         sc_crim.activated.connect(self._request_crimson)
+        sc_pal = QShortcut(QKeySequence("Ctrl+K"), self)
+        sc_pal.activated.connect(self._open_command_palette)
 
     def _show_camera_frame(self, img_bytes: bytes):
         """Slot — display camera preview overlay (main thread)."""
@@ -1768,6 +1770,15 @@ class MainWindow(QMainWindow):
         self._crimson_btn.clicked.connect(self._request_crimson)
         self._refresh_crimson_btn()
 
+        self._focus_btn = _row(QPushButton("⏱  FOCUS PROTOCOL  (25M)"), self._BTN_DIM)
+        self._focus_btn.clicked.connect(self._toggle_focus_quick)
+
+        diag_btn = _row(QPushButton("◈  RUN DIAGNOSTICS"), self._BTN_DIM)
+        diag_btn.clicked.connect(self._run_diagnostics_ui)
+
+        pal_btn = _row(QPushButton("⌘  COMMAND PALETTE  [CTRL+K]"), self._BTN_DIM)
+        pal_btn.clicked.connect(self._open_command_palette)
+
         w.adjustSize()
         return w
 
@@ -1837,6 +1848,114 @@ class MainWindow(QMainWindow):
         ov.show()
         ov.raise_()
         self._keys_overlay = ov
+
+    def _run_diagnostics_ui(self):
+        """Run core diagnostics off the Qt thread and display in the content panel."""
+        self._close_controls()
+        self._close_setup()
+        self._log.append_log("SYS: Running self-diagnostics...")
+
+        def _work():
+            try:
+                from core import diagnostics
+                rep = diagnostics.run_diagnostics(live=False)
+                self._content_sig.emit("DIAGNOSTICS", diagnostics.format_report(rep))
+                self._log.append_log(
+                    f"SYS: Diagnostics — {rep['ok']} OK, {rep['warn']} warn, {rep['fail']} fail"
+                )
+            except Exception as e:
+                self._log.append_log(f"ERR: Diagnostics failed — {e}")
+
+        threading.Thread(target=_work, daemon=True, name="hud-diagnostics").start()
+
+    def _toggle_focus_quick(self):
+        """Quick 25-minute Focus Protocol toggle from the Controls drawer / Palette."""
+        self._close_controls()
+        try:
+            from core import focus
+            mgr = focus.manager()
+            st = mgr.status()
+            if st["active"]:
+                mgr.stop()
+                self._activity_sig.emit("")
+                if hasattr(self, "_focus_btn"):
+                    self._focus_btn.setText("⏱  FOCUS PROTOCOL  (25M)")
+                self._log.append_log("SYS: Focus Protocol stopped.")
+            else:
+                st = mgr.start(minutes=25, break_minutes=5, label="Deep Work")
+                self._activity_sig.emit(f"FOCUS {st['remaining']}")
+                if hasattr(self, "_focus_btn"):
+                    self._focus_btn.setText("⏱  STOP FOCUS PROTOCOL")
+                self._log.append_log("SYS: Focus Protocol started — 25 min Deep Work.")
+        except Exception as e:
+            self._log.append_log(f"ERR: Focus mode unavailable — {e}")
+
+    def _build_palette_actions(self) -> list:
+        from gui.command_palette import PaletteAction
+        actions = [
+            PaletteAction("MODE", "Toggle Crimson Protocol", "Tactical red alert mode [F9]",
+                          self._request_crimson, "red alert battle stand down"),
+            PaletteAction("MODE", "Toggle Focus Protocol", "25 min Deep Work Pomodoro timer",
+                          self._toggle_focus_quick, "pomodoro timer focus break"),
+            PaletteAction("SYSTEM", "Run Self-Diagnostics", "Verify keys, audio, plugins & readiness",
+                          self._run_diagnostics_ui, "health check test status"),
+            PaletteAction("SETUP", "API Keys & Failover Pool", "Manage Gemini & OpenAI keys",
+                          self._open_keys, "keypool quota openai gemini"),
+            PaletteAction("SETUP", "Engine & Providers", "Local Whisper / Piper / Ollama / API",
+                          self._open_providers, "llm stt tts ollama"),
+            PaletteAction("SETUP", "Plugin Manager", "View & toggle installed plugins",
+                          self._open_plugin_manager, "plugins skills"),
+            PaletteAction("SETUP", "Plugin Settings", "Configure plugin credentials & options",
+                          self._open_plugin_settings, "plugin config"),
+            PaletteAction("SETUP", "Memory Panel", "Inspect or delete stored facts",
+                          self._open_memory_panel, "recall facts"),
+            PaletteAction("SETUP", "Audio Devices", "Select microphone & speaker",
+                          self._open_audio_devices, "mic speaker sound"),
+            PaletteAction("SETUP", "Customise Assistant", "Name, accent colour & voice",
+                          self._open_customize, "theme color name"),
+            PaletteAction("SETUP", "Remote Phone Dashboard", "Pair your phone over QR / LAN",
+                          self._open_remote, "mobile qr pwa"),
+            PaletteAction("HUD", "Toggle Mute", "Mute or unmute microphone [F4]",
+                          self._toggle_mute, "mic silence"),
+            PaletteAction("HUD", "Toggle Fullscreen", "Expand or restore window [F11]",
+                          self._toggle_fullscreen, "maximize"),
+            PaletteAction("HUD", "Cycle HUD Look", "Reactor / Face / 3-D Core",
+                          self._toggle_hud_style, "reactor avatar"),
+            PaletteAction("HUD", "Toggle Wake Word", "Local 'Hey Jarvis' listening",
+                          self._toggle_wake_word, "hey jarvis"),
+        ]
+        # Include discovered plugins dynamically for quick discoverability.
+        try:
+            if callable(self.get_plugins):
+                for p in (self.get_plugins() or []):
+                    state = "ON" if p.get("enabled") else "OFF"
+                    desc = (p.get("description") or p.get("error") or "")[:60]
+                    actions.append(PaletteAction(
+                        "PLUGIN", f"{p.get('name', '?')} ({state})", desc,
+                        self._open_plugin_manager, p.get("file", ""),
+                    ))
+        except Exception:
+            pass
+        return actions
+
+    def _open_command_palette(self):
+        """Ctrl+K: open the fuzzy-search HUD Command Palette."""
+        self._close_controls()
+        self._close_setup()
+        try:
+            from gui.command_palette import CommandPaletteOverlay
+        except Exception as e:
+            self._log.append_log(f"ERR: Command palette unavailable — {e}")
+            return
+        if getattr(self, "_palette_overlay", None) is not None:
+            self._palette_overlay.deleteLater()
+        cw = self.centralWidget()
+        ov = CommandPaletteOverlay(self._build_palette_actions(), parent=cw)
+        ow, oh = min(680, cw.width() - 40), min(520, cw.height() - 60)
+        ov.setGeometry((cw.width() - ow) // 2, (cw.height() - oh) // 3, ow, oh)
+        ov.show()
+        ov.raise_()
+        self._palette_overlay = ov
 
     def _place_drawer(self, drawer, left: int):
         _W = 330
