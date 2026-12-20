@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Syntax check (py_compile)
+        run: |
+          python -c "
+          import pathlib, py_compile, sys
+          files = [p for p in pathlib.Path('.').rglob('*.py')
+                   if not any(part in {'.git', '__pycache__', '.venv', '_backup_pre_upgrade'} for part in p.parts)]
+          failed = []
+          for f in sorted(files):
+              try:
+                  py_compile.compile(str(f), doraise=True)
+              except py_compile.PyCompileError as e:
+                  print('FAIL:', f, e)
+                  failed.append(f)
+          print(f'Checked {len(files)} Python files, {len(failed)} failed.')
+          sys.exit(1 if failed else 0)
+          "
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
