@@ -292,6 +292,10 @@ class JarvisUI:
         if self._annot:
             self._annot.flash_sig.emit("CRIMSON PROTOCOL  ENGAGED" if on else "")
 
+    def set_mode(self, mode: str) -> None:
+        """Thread-safe: switch adaptive HUD mode (normal/crimson/stealth/deep_work/architect)."""
+        self._win._mode_sig.emit(str(mode or "normal"))
+
     @property
     def crimson(self) -> bool:
         return bool(getattr(self._win, "_crimson", False))

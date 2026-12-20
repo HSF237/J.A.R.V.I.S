@@ -99,6 +99,7 @@ class MainWindow(QMainWindow):
     _state_sig      = pyqtSignal(str)
     _activity_sig   = pyqtSignal(str)
     _crimson_sig    = pyqtSignal(bool)
+    _mode_sig       = pyqtSignal(str)
     _content_sig    = pyqtSignal(str, str)   # (title, text) — thread-safe content display
     _codejob_sig    = pyqtSignal(object)     # dev_agent job state — live coding panel
     _reconfig_sig   = pyqtSignal()           # trigger setup overlay from any thread
@@ -448,10 +449,13 @@ class MainWindow(QMainWindow):
         self._crimson = False
         self.on_crimson = None          # set by main.py: fn(on: bool)
         self._crimson_sig.connect(self._apply_crimson)
+        self._mode_sig.connect(self._apply_mode)
         sc_crim = QShortcut(QKeySequence("F9"), self)
         sc_crim.activated.connect(self._request_crimson)
         sc_pal = QShortcut(QKeySequence("Ctrl+K"), self)
         sc_pal.activated.connect(self._open_command_palette)
+        sc_cop = QShortcut(QKeySequence("Ctrl+Shift+Space"), self)
+        sc_cop.activated.connect(self._run_copilot_ui)
 
     def _show_camera_frame(self, img_bytes: bytes):
         """Slot — display camera preview overlay (main thread)."""
@@ -1897,6 +1901,18 @@ class MainWindow(QMainWindow):
                           self._request_crimson, "red alert battle stand down"),
             PaletteAction("MODE", "Toggle Focus Protocol", "25 min Deep Work Pomodoro timer",
                           self._toggle_focus_quick, "pomodoro timer focus break"),
+            PaletteAction("MODE", "Stealth / Night Mode", "Dim amber HUD, whisper-brief replies",
+                          lambda: self._apply_mode("stealth"), "night quiet dark amber"),
+            PaletteAction("MODE", "Deep Work Mode", "Indigo HUD, quiet alerts",
+                          lambda: self._apply_mode("deep_work"), "focus concentrate"),
+            PaletteAction("MODE", "Architect / Review Mode", "Teal HUD, structured engineering tone",
+                          lambda: self._apply_mode("architect"), "code review design"),
+            PaletteAction("MODE", "Standard Mode", "Restore default J.A.R.V.I.S. theme",
+                          lambda: self._apply_mode("normal"), "default reset"),
+            PaletteAction("COPILOT", "Screen-Aware Co-Pilot", "Detect context & suggest 3 actions [Ctrl+Shift+Space]",
+                          self._run_copilot_ui, "context window suggest"),
+            PaletteAction("SYSTEM", "Check Connectivity / Offline", "Probe internet & local fallback advice",
+                          self._check_offline_ui, "network survival ollama"),
             PaletteAction("SYSTEM", "Run Self-Diagnostics", "Verify keys, audio, plugins & readiness",
                           self._run_diagnostics_ui, "health check test status"),
             PaletteAction("SETUP", "API Keys & Failover Pool", "Manage Gemini & OpenAI keys",
@@ -1956,6 +1972,61 @@ class MainWindow(QMainWindow):
         ov.show()
         ov.raise_()
         self._palette_overlay = ov
+
+    def _apply_mode(self, key: str) -> None:
+        """Qt thread: switch HUD situation mode and repaint accent."""
+        try:
+            from core import modes
+            m = modes.set_mode(key)
+        except Exception as e:
+            self._log.append_log(f"ERR: Mode switch failed — {e}")
+            return
+        if m.key == "crimson":
+            self._apply_crimson(True)
+            return
+        if getattr(self, "_crimson", False):
+            self._crimson = False
+            try:
+                self.hud.set_crimson(False)
+            except Exception:
+                pass
+            if hasattr(self, "_state_chip"):
+                self._state_chip.crimson = False
+                self._state_chip.update()
+            self._refresh_crimson_btn()
+        old = current_palette()
+        accent = m.accent or (_read_full_config().get("ui_color", "") or DEFAULT_UI_COLOR)
+        apply_ui_accent(accent)
+        retheme_all_widgets(old, current_palette())
+        self._log.append_log(f"SYS: Mode — {m.title}.")
+        self.update()
+
+    def _run_copilot_ui(self) -> None:
+        """Run Screen-Aware Co-Pilot off the Qt thread."""
+        def _work():
+            try:
+                from core import copilot
+                info = copilot.inspect_now()
+                lines = [
+                    f"CONTEXT: {info['context']}",
+                    f"WINDOW:  {info['window_title'] or '(unavailable)'}",
+                    "", info["tip"], "", "SUGGESTED ACTIONS:",
+                ] + [f"  {i}. {a}" for i, a in enumerate(info["actions"], 1)]
+                self._content_sig.emit("CO-PILOT", "\n".join(lines))
+            except Exception as e:
+                self._log.append_log(f"ERR: Co-Pilot failed — {e}")
+        threading.Thread(target=_work, daemon=True, name="hud-copilot").start()
+
+    def _check_offline_ui(self) -> None:
+        def _work():
+            try:
+                from core import offline
+                st = offline.OfflineMonitor().check()
+                label = "ONLINE" if st["online"] else "OFFLINE SURVIVAL MODE"
+                self._log.append_log(f"SYS: {label} — {st['recommended_engine']}")
+            except Exception as e:
+                self._log.append_log(f"ERR: Connectivity check failed — {e}")
+        threading.Thread(target=_work, daemon=True, name="hud-offline").start()
 
     def _place_drawer(self, drawer, left: int):
         _W = 330
