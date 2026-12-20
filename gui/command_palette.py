@@ -100,7 +100,8 @@ class CommandPaletteOverlay(HoloPanel):
         )
         hdr.addWidget(self._telemetry, 1)
 
-        close_btn = IconButton("✕", size=28, tip="Close (Esc)")
+        close_btn = IconButton("close", 28)
+        close_btn.setToolTip("Close (Esc)")
         close_btn.clicked.connect(self.dismiss)
         hdr.addWidget(close_btn)
         self.body.addLayout(hdr)
