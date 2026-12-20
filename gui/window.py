@@ -1935,6 +1935,8 @@ class MainWindow(QMainWindow):
                           self._toggle_mute, "mic silence"),
             PaletteAction("HUD", "Toggle Fullscreen", "Expand or restore window [F11]",
                           self._toggle_fullscreen, "maximize"),
+            PaletteAction("HUD", "Floating Mini-Orb", "Minimize into always-on-top reactor orb",
+                          self._toggle_mini_orb, "tray minimize orb compact"),
             PaletteAction("HUD", "Cycle HUD Look", "Reactor / Face / 3-D Core",
                           self._toggle_hud_style, "reactor avatar"),
             PaletteAction("HUD", "Toggle Wake Word", "Local 'Hey Jarvis' listening",
@@ -2027,6 +2029,30 @@ class MainWindow(QMainWindow):
             except Exception as e:
                 self._log.append_log(f"ERR: Connectivity check failed — {e}")
         threading.Thread(target=_work, daemon=True, name="hud-offline").start()
+
+    def _toggle_mini_orb(self) -> None:
+        """Toggle compact always-on-top Mini-Orb (double-click restores HUD)."""
+        try:
+            from gui.mini_orb import MiniOrbWidget
+        except Exception as e:
+            self._log.append_log(f"ERR: Mini-Orb unavailable — {e}")
+            return
+        if getattr(self, "_mini_orb", None) is None:
+            orb = MiniOrbWidget()
+            orb.restore_requested.connect(self._restore_from_orb)
+            self._mini_orb = orb
+        if self._mini_orb.isVisible():
+            self._restore_from_orb()
+        else:
+            self.hide()
+            self._mini_orb.show()
+
+    def _restore_from_orb(self) -> None:
+        if getattr(self, "_mini_orb", None) is not None:
+            self._mini_orb.hide()
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
 
     def _place_drawer(self, drawer, left: int):
         _W = 330
