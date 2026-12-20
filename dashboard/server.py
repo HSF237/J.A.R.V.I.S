@@ -730,6 +730,9 @@ class DashboardServer:
         self._command_queue               = asyncio.Queue()
         self._wake_callback               = None
         self._connect_callback            = None
+        self._crimson_setter              = None
+        self._crimson_getter              = None
+        self._skydive_stop_callback       = None
         self._pending_keys: dict[str, float] = {}
         self._throttle                    = _Throttle()
         self._device_sessions: dict[str, dict] = {}  # device_token → {session_key}
@@ -827,6 +830,91 @@ class DashboardServer:
 
     def set_connect_callback(self, fn) -> None:
         self._connect_callback = fn
+
+    def set_crimson_callbacks(self, setter, getter) -> None:
+        self._crimson_setter = setter
+        self._crimson_getter = getter
+
+    def set_skydive_stop_callback(self, fn) -> None:
+        self._skydive_stop_callback = fn
+
+    def _collect_state(self) -> dict:
+        """Non-secret snapshot for the phone dashboard control panel."""
+        crimson_on = False
+        if callable(self._crimson_getter):
+            try:
+                crimson_on = bool(self._crimson_getter())
+            except Exception:
+                crimson_on = False
+
+        pending = None
+        try:
+            from core import confirm as _confirm
+            pending = _confirm.pending_snapshot()
+        except Exception:
+            pass
+
+        focus_st = {"active": False, "phase": "idle", "paused": False, "label": "", "remaining": "00:00"}
+        try:
+            from core import focus as _focus
+            focus_st = _focus.manager().status()
+        except Exception:
+            pass
+
+        routines_out = []
+        try:
+            from core.routines import desktop as _rd
+            eng = _rd.engine()
+            if eng is not None:
+                for r in eng.list():
+                    routines_out.append({
+                        "id": r.get("id", ""),
+                        "name": r.get("name", ""),
+                        "kind": r.get("kind", ""),
+                        "enabled": bool(r.get("enabled", False)),
+                        "description": eng.describe(r),
+                    })
+        except Exception:
+            pass
+
+        tasks_out = []
+        try:
+            from core.tasks import desktop as _td
+            mgr = _td.current() if hasattr(_td, "current") else None
+            if mgr is not None and hasattr(mgr, "list"):
+                for t in (mgr.list() or [])[:10]:
+                    tasks_out.append({
+                        "id": str(t.get("id", "")),
+                        "title": str(t.get("title") or t.get("goal") or t.get("text") or "")[:60],
+                        "status": str(t.get("status", "")),
+                    })
+        except Exception:
+            pass
+
+        key_summary = {}
+        try:
+            from core import keypool as _kp
+            for prov in _kp.PROVIDERS:
+                items = _kp.entries(prov)
+                enabled = [e for e in items if e["enabled"]]
+                statuses = [_kp.status(prov, e["key"]) for e in enabled]
+                key_summary[prov] = {
+                    "enabled": len(enabled),
+                    "active": sum(1 for s in statuses if s == "ACTIVE"),
+                    "resting": sum(1 for s in statuses if s.startswith("RESTING")),
+                    "invalid": sum(1 for s in statuses if s == "INVALID"),
+                }
+        except Exception:
+            pass
+
+        return {
+            "crimson": crimson_on,
+            "pending_confirm": pending,
+            "focus": focus_st,
+            "routines": routines_out,
+            "tasks": tasks_out,
+            "key_pool": key_summary,
+        }
 
     # ── broadcast ────────────────────────────────────────────────────────
 
@@ -1038,6 +1126,147 @@ class DashboardServer:
             if self._wake_callback:
                 self._wake_callback()
             return JSONResponse({"ok": True})
+
+        # ── PWA manifest & vector icon (public, zero secrets) ───────────────
+
+        @app.get("/manifest.webmanifest")
+        async def manifest():
+            return JSONResponse(
+                {
+                    "name": "J.A.R.V.I.S. Remote",
+                    "short_name": "JARVIS",
+                    "start_url": "/",
+                    "display": "standalone",
+                    "background_color": "#07090f",
+                    "theme_color": "#07090f",
+                    "icons": [
+                        {
+                            "src": "/api/icon.svg",
+                            "sizes": "any",
+                            "type": "image/svg+xml",
+                            "purpose": "any maskable",
+                        }
+                    ],
+                },
+                media_type="application/manifest+json",
+            )
+
+        @app.get("/api/icon.svg")
+        async def pwa_icon():
+            from fastapi.responses import Response
+            svg = (
+                '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">'
+                '<rect width="128" height="128" rx="28" fill="#07090f"/>'
+                '<circle cx="64" cy="64" r="44" fill="none" stroke="#41c8ff" stroke-width="4"/>'
+                '<circle cx="64" cy="64" r="24" fill="none" stroke="#6366f1" stroke-width="3"/>'
+                '<circle cx="64" cy="64" r="10" fill="#e8f4ff"/>'
+                '</svg>'
+            )
+            return Response(content=svg, media_type="image/svg+xml")
+
+        # ── Dashboard 2.0 control & remote approval APIs ────────────────────
+
+        @app.get("/api/state")
+        async def state_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            return JSONResponse(self._collect_state())
+
+        @app.post("/api/confirm")
+        async def confirm_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            body = await req.json()
+            accepted = bool(body.get("accepted", False))
+            from core import confirm as _confirm
+            snap = _confirm.pending_snapshot()
+            if snap is None:
+                return JSONResponse({"ok": False, "error": "No pending confirmation"}, status_code=409)
+            _confirm.resolve(accepted)
+            await self.broadcast({"type": "confirm_resolved", "accepted": accepted, "title": snap["title"]})
+            return JSONResponse({"ok": True, "accepted": accepted, "title": snap["title"]})
+
+        @app.post("/api/crimson")
+        async def crimson_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            body = await req.json()
+            want = bool(body.get("on", False))
+            result = "unavailable"
+            if callable(self._crimson_setter):
+                try:
+                    result = str(self._crimson_setter(want) or "ok")
+                except Exception as e:
+                    return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+            await self.broadcast({"type": "crimson", "on": want})
+            return JSONResponse({"ok": True, "on": want, "result": result})
+
+        @app.post("/api/skydive/stop")
+        async def skydive_stop_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            if callable(self._skydive_stop_callback):
+                self._skydive_stop_callback()
+            else:
+                try:
+                    from actions import skydive as _sky
+                    _sky.stop_everything("Stopped from phone dashboard")
+                except Exception as e:
+                    return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+            await self.broadcast({"type": "sys", "text": "Skydive emergency stop triggered."})
+            return JSONResponse({"ok": True})
+
+        @app.post("/api/focus")
+        async def focus_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            body = await req.json()
+            action = str(body.get("action") or "status").lower()
+            from core import focus as _focus
+            mgr = _focus.manager()
+            if action == "start":
+                st = mgr.start(minutes=int(body.get("minutes") or 25),
+                               break_minutes=int(body.get("break_minutes") or 5),
+                               label=str(body.get("label") or "Deep Work"))
+            elif action == "pause":
+                st = mgr.pause()
+            elif action == "resume":
+                st = mgr.resume()
+            elif action == "stop":
+                st = mgr.stop()
+            else:
+                st = mgr.status()
+            return JSONResponse({"ok": True, "focus": st})
+
+        @app.post("/api/routine/{rid}/toggle")
+        async def routine_toggle_ep(rid: str, req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            body = await req.json()
+            enabled = bool(body.get("enabled", True))
+            from core.routines import desktop as _rd
+            eng = _rd.engine()
+            if eng is None:
+                return JSONResponse({"ok": False, "error": "Routines unavailable"}, status_code=503)
+            try:
+                r = eng.update(rid, enabled=enabled)
+                return JSONResponse({"ok": True, "id": r["id"], "enabled": bool(r["enabled"])})
+            except ValueError as e:
+                return JSONResponse({"ok": False, "error": str(e)}, status_code=404)
+
+        @app.post("/api/routine/{rid}/run")
+        async def routine_run_ep(rid: str, req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from core.routines import desktop as _rd
+            eng = _rd.engine()
+            if eng is None:
+                return JSONResponse({"ok": False, "error": "Routines unavailable"}, status_code=503)
+            try:
+                res = eng.run_now(rid)
+                return JSONResponse({"ok": True, "id": rid, "result": res})
+            except ValueError as e:
+                return JSONResponse({"ok": False, "error": str(e)}, status_code=404)
 
         # ── Phone mic real-time audio → Gemini Live ──────────────────────────
 
