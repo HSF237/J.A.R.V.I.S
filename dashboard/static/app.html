@@ -211,6 +211,18 @@
     <div id="rt-list"><div class="kp-strip">Loading…</div></div>
     <div class="ctrl-sec">Tasks &amp; Key Pool</div>
     <div id="kp-strip" class="kp-strip">—</div>
+    <div class="ctrl-sec">Dashboard 3.0</div>
+    <div class="ctrl-grid">
+      <button class="ctrl-tile" onclick="peekScreen()">PEEK</button>
+      <button class="ctrl-tile" onclick="pcAction('lock')">LOCK PC</button>
+      <button class="ctrl-tile" onclick="loadCards()">CARDS</button>
+    </div>
+    <div id="peek-box" style="margin-top:6px;"></div>
+    <div style="display:flex;gap:6px;margin-top:8px;">
+      <input id="ho-inp" placeholder="Handoff snippet/link to PC…" style="flex:1;padding:6px 8px;background:var(--surface);border:1px solid var(--border);border-radius:7px;color:var(--text);font-size:11px;">
+      <button class="rt-btn" onclick="sendHandoff()">PUSH</button>
+    </div>
+    <div id="ho-list" class="kp-strip" style="margin-top:6px;"></div>
   </section>
   <main id="feed"></main>
   <footer>
@@ -771,7 +783,65 @@
       toast('Routine triggered');
     }
 
+    async function peekScreen() {
+      const box = document.getElementById('peek-box');
+      box.textContent = 'Capturing…';
+      try {
+        const res = await _authFetch('/api/screen-peek');
+        if (!res.ok) { box.textContent = 'Screen peek unavailable'; return; }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        box.innerHTML = `<img src="${url}" style="width:100%;border-radius:8px;border:1px solid var(--border);" alt="PC Screen">`;
+      } catch (_) { box.textContent = 'Peek failed'; }
+    }
+
+    async function pcAction(action) {
+      const res = await _authFetch('/api/pc/action', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      toast(res.ok ? `PC: ${action}` : 'Action unavailable');
+    }
+
+    async function sendHandoff() {
+      const inp = document.getElementById('ho-inp');
+      const text = (inp.value || '').trim();
+      if (!text) return;
+      const res = await _authFetch('/api/handoff', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, kind: text.startsWith('http') ? 'link' : 'snippet' }),
+      });
+      if (res.ok) { inp.value = ''; toast('Sent to PC'); loadHandoff(); }
+    }
+
+    async function loadHandoff() {
+      try {
+        const res = await _authFetch('/api/handoff');
+        if (!res.ok) return;
+        const data = await res.json();
+        const el = document.getElementById('ho-list');
+        el.innerHTML = (data.items || []).slice(0, 4).map(x =>
+          `<div>[${esc(x.source)}] ${esc((x.text || '').slice(0, 64))}</div>`
+        ).join('') || 'No handoff items yet';
+      } catch (_) {}
+    }
+
+    async function loadCards() {
+      const box = document.getElementById('peek-box');
+      try {
+        const res = await _authFetch('/api/flashcards');
+        if (!res.ok) return;
+        const data = await res.json();
+        const cards = data.cards || [];
+        if (!cards.length) { box.textContent = 'No flashcards yet'; return; }
+        const c = cards[Math.floor(Math.random() * cards.length)];
+        box.innerHTML = `<div class="rt-row" style="flex-direction:column;align-items:flex-start;">` +
+          `<b>Q:</b> ${esc(c.question)}<span style="color:var(--green);margin-top:4px;">A: ${esc(c.answer)}</span></div>`;
+      } catch (_) {}
+    }
+
     refreshState();
+    loadHandoff();
     setInterval(refreshState, 4000);
   </script>
 </body>

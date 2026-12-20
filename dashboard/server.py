@@ -1268,6 +1268,80 @@ class DashboardServer:
             except ValueError as e:
                 return JSONResponse({"ok": False, "error": str(e)}, status_code=404)
 
+        # ── Dashboard 3.0: screen peek, quick PC controls, handoff, flashcards ─
+
+        @app.get("/api/screen-peek")
+        async def screen_peek_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            try:
+                import io
+                import mss
+                from PIL import Image
+                from fastapi.responses import Response
+                with mss.mss() as sct:
+                    shot = sct.grab(sct.monitors[1])
+                img = Image.frombytes("RGB", shot.size, shot.rgb)
+                img.thumbnail((720, 405))
+                buf = io.BytesIO()
+                img.save(buf, format="JPEG", quality=62)
+                return Response(content=buf.getvalue(), media_type="image/jpeg")
+            except Exception as e:
+                return JSONResponse({"error": f"Screen peek unavailable: {type(e).__name__}"}, status_code=503)
+
+        @app.post("/api/pc/action")
+        async def pc_action_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            body = await req.json()
+            act = str(body.get("action") or "").lower()
+            if act == "lock":
+                import platform as _plat
+                if _plat.system() == "Windows":
+                    import ctypes
+                    ctypes.windll.user32.LockWorkStation()
+                    return JSONResponse({"ok": True, "action": "lock"})
+                return JSONResponse({"ok": False, "error": "Lock supported on Windows only"}, status_code=501)
+            if act == "undo":
+                try:
+                    from core import undo as _undo
+                    res = _undo.undo_last() if hasattr(_undo, "undo_last") else "unavailable"
+                    return JSONResponse({"ok": True, "action": "undo", "result": str(res)})
+                except Exception as e:
+                    return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+            return JSONResponse({"ok": False, "error": "Unsupported action"}, status_code=400)
+
+        @app.get("/api/handoff")
+        async def handoff_list_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from core import handoff as _ho
+            return JSONResponse({"items": _ho.queue().list(15)})
+
+        @app.post("/api/handoff")
+        async def handoff_push_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            body = await req.json()
+            from core import handoff as _ho
+            try:
+                item = _ho.queue().push(
+                    str(body.get("text") or ""),
+                    source="phone",
+                    kind=str(body.get("kind") or "snippet"),
+                )
+            except ValueError as e:
+                return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+            await self.broadcast({"type": "handoff", "item": item})
+            return JSONResponse({"ok": True, "item": item})
+
+        @app.get("/api/flashcards")
+        async def flashcards_ep(req: Request):
+            if not _auth(req):
+                return JSONResponse({"error": "Unauthorized"}, status_code=401)
+            from plugins import study_coach as _sc
+            return JSONResponse({"cards": list(_sc._FALLBACK_BANK)})
+
         # ── Phone mic real-time audio → Gemini Live ──────────────────────────
 
         @app.websocket("/ws/phone-audio")
