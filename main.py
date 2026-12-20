@@ -2325,6 +2325,11 @@ class JarvisLive:
                                 self._last_out_logged = ""   # new exchange
                                 self.ui.write_log(f"You: {full_in}")
                                 self._session_log.append(f"User: {full_in}")
+                                try:
+                                    from core.history_index import EpisodicLog as _EpLog
+                                    _EpLog().record("user", full_in)
+                                except Exception:
+                                    pass
                                 if self._dashboard:
                                     asyncio.create_task(self._dashboard.broadcast({
                                         "type": "log", "speaker": "user",
@@ -2344,6 +2349,11 @@ class JarvisLive:
                                 self._last_out_logged = full_out
                                 self.ui.write_log(f"{self._asst_name}: {full_out}")
                                 self._session_log.append(f"{self._asst_name}: {full_out}")
+                                try:
+                                    from core.history_index import EpisodicLog as _EpLog
+                                    _EpLog().record("jarvis", full_out)
+                                except Exception:
+                                    pass
                                 if self._dashboard:
                                     asyncio.create_task(self._dashboard.broadcast({
                                         "type": "log", "speaker": "jarvis",
@@ -3027,6 +3037,11 @@ class JarvisLive:
         except Exception as _e:
             print(f"[JARVIS] crimson protocol not available: {_e}")
         set_trim_notifier(self.ui.write_log)
+        try:
+            from core import keypool as _kp, sound_cues as _sc
+            _kp.on_switch(lambda _p, _o, _n: _sc.play("failover"))
+        except Exception:
+            pass
 
         # Tell the device picker the exact rates the streams open at, from the
         # constants that actually open them — so it can never list a device that
