@@ -91,6 +91,14 @@ def current_key() -> str:
         return _current
 
 
+def prompt_suffix() -> str:
+    """Short instruction snippet reflecting the active situation mode."""
+    m = current()
+    if m.key == "normal":
+        return ""
+    return f"[ACTIVE MODE: {m.title}] {m.reply_style}"
+
+
 def list_modes() -> list[dict]:
     return [asdict(m) for m in MODES.values()]
 

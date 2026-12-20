@@ -740,8 +740,13 @@ class HudCanvas(QWidget):
         R = max(60.0, min(W * 0.30, (H - label_h - 40) * 0.44))
         cx = W / 2
         cy = max(R * 1.12 + 10, (H - label_h) * 0.48)
+        try:
+            from core import modes as _modes
+            _boost = _modes.current().reactor_speed
+        except Exception:
+            _boost = 1.9 if self.crimson else 1.0
         _jcore.paint_core(p, cx, cy, R, now, amp, main, acc, qcol(C.WHITE),
-                          state, self.muted, boost=1.9 if self.crimson else 1.0)
+                          state, self.muted, boost=_boost)
         _jcore.paint_wave(p, cx, cy, min(W * 0.48, R * 2.05), R, now, amp,
                           main, qcol(C.WHITE), self.muted)
 
