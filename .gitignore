@@ -27,6 +27,15 @@ memory/focus_stats.json
 memory/study_stats.json
 memory/clipboard_history.json
 memory/calendar.ics
+memory/canvas/
+memory/rag_index.json
+memory/journal/
+memory/episodic_log.jsonl
+memory/playbooks.json
+memory/meetings/
+memory/handoff.json
+memory/security_gate.json
+memory/backups/
 memory/*.db
 
 # ── Python build noise ────────────────────────────────────────────────────────
